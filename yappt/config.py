@@ -6,6 +6,7 @@ ALPHA = {
     "window": 0,        # 0 = fully transparent window background
     "info_box": 170,    # top row background alpha
     "body_box": 130,    # bottom row background alpha
+    "hint_box": 130,
     "divider": 90,      # divider line alpha
 }
 

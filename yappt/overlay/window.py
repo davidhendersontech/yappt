@@ -2,7 +2,7 @@
 from PySide6 import QtCore, QtWidgets
 
 from yappt.state import HandState
-from yappt.overlay.text import render_body
+from yappt.overlay.text import render_info, render_body, render_hint
 from yappt.config import ALPHA, BOX_RGB, DIVIDER_RGB
 
 LEFT, RIGHT, TOP, BOTTOM = 1, 2, 4, 8
@@ -33,10 +33,10 @@ class OverlayWindow(QtWidgets.QWidget):
         self.setAttribute(QtCore.Qt.WA_TranslucentBackground, True)
 
         self.setMinimumSize(260, 60)
-        self.resize(420, 80)
+       
 
         layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(0, 6, 0, 6)
         layout.setSpacing(0)
 
         # Info row
@@ -73,7 +73,43 @@ class OverlayWindow(QtWidgets.QWidget):
                 font-size: 13px;
             }}
         """)
+        self.body.setWordWrap(True)
+        self.body.setSizePolicy(
+            QtWidgets.QSizePolicy.Expanding,
+            QtWidgets.QSizePolicy.Preferred,
+        )
         layout.addWidget(self.body)
+
+        # divider between body and hint
+        self.divider_hint = QtWidgets.QFrame()
+        self.divider_hint.setFixedHeight(1)
+        self.divider_hint.setStyleSheet(f"""
+            QFrame {{
+                background: {rgba(DIVIDER_RGB, ALPHA.get("divider", 90))};
+            }}
+        """)
+        layout.addWidget(self.divider_hint)
+
+        # hint row (keybind cheatsheet)
+        self.hint = QtWidgets.QLabel()
+        self.hint.setAlignment(QtCore.Qt.AlignCenter)
+        self.hint.setStyleSheet(f"""
+            QLabel {{
+                background: {rgba(BOX_RGB, ALPHA.get("hint_box", 120))};
+                color: white;
+                padding: 6px;
+                font-size: 11px;
+            }}
+        """)
+
+        self.hint.setWordWrap(True)
+        self.hint.setSizePolicy(
+            QtWidgets.QSizePolicy.Expanding,
+            QtWidgets.QSizePolicy.Preferred,
+        )
+
+        layout.addWidget(self.hint)
+
 
         # drag/resize state
         self._dragging = False
@@ -84,12 +120,14 @@ class OverlayWindow(QtWidgets.QWidget):
 
         self.request_refresh.connect(self.refresh)
         self.request_quit.connect(QtWidgets.QApplication.quit)
-
+        self.move_to_top_right()
         self.refresh()
 
     def refresh(self) -> None:
-        self.info.setText("YAPPT   (3 ▶ / 4 ◀ / 9 ✖)")
-        self.body.setText(render_body(self.state))
+        self.info.setText(render_info(self.state))#head 
+        self.body.setText(render_body(self.state)) # body
+        self.hint.setText(render_hint(self.state))
+        
 
     # ----- resize helpers -----
     def _hit_test_edges(self, pos: QtCore.QPoint) -> int:
@@ -116,6 +154,18 @@ class OverlayWindow(QtWidgets.QWidget):
         if edges in (TOP | RIGHT, BOTTOM | LEFT):
             return QtCore.Qt.SizeBDiagCursor
         return QtCore.Qt.ArrowCursor
+
+    # move to top right on launch
+    def move_to_top_right(self, margin: int = 12) -> None:
+        screen = QtWidgets.QApplication.primaryScreen()
+        if not screen:
+                return
+
+        geo = screen.availableGeometry()
+        x = geo.right() - self.width() - margin
+        y = geo.top() + margin
+        self.move(x, y)
+
 
     # ----- mouse events -----
     def mousePressEvent(self, event):
