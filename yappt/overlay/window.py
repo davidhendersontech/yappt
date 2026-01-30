@@ -1,19 +1,21 @@
+# yappt/overlay/window.py
 from PySide6 import QtCore, QtWidgets
-from .styles import LABEL_QSS
+
 from yappt.state import HandState
+from yappt.overlay.text import render_info, render_body, render_hint
+from yappt.config import ALPHA, BOX_RGB, DIVIDER_RGB
 
 LEFT, RIGHT, TOP, BOTTOM = 1, 2, 4, 8
 
 
-class OverlayWindow(QtWidgets.QWidget):
-    """
-    Frameless always-on-top overlay:
-    - Drag anywhere to move
-    - Resize by dragging edges/corners
-    - Thread-safe refresh + quit via Qt signals
-    """
-    EDGE = 10  # px resize grab zone
+def rgba(rgb, a: int) -> str:
+    r, g, b = rgb
+    a = max(0, min(255, int(a)))
+    return f"rgba({r}, {g}, {b}, {a})"
 
+
+class OverlayWindow(QtWidgets.QWidget):
+    EDGE = 10
     request_refresh = QtCore.Signal()
     request_quit = QtCore.Signal()
 
@@ -26,16 +28,88 @@ class OverlayWindow(QtWidgets.QWidget):
             | QtCore.Qt.WindowStaysOnTopHint
             | QtCore.Qt.Tool
         )
-        self.setMinimumSize(220, 44)
-        self.resize(360, 70)
+
+        # Transparent window background (main "canvas")
+        self.setAttribute(QtCore.Qt.WA_TranslucentBackground, True)
+
+        self.setMinimumSize(260, 60)
+       
 
         layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(0, 6, 0, 6)
+        layout.setSpacing(0)
 
-        self.label = QtWidgets.QLabel()
-        self.label.setAlignment(QtCore.Qt.AlignCenter)
-        self.label.setStyleSheet(LABEL_QSS)
-        layout.addWidget(self.label)
+        # Info row
+        self.info = QtWidgets.QLabel()
+        self.info.setAlignment(QtCore.Qt.AlignCenter)
+        self.info.setStyleSheet(f"""
+            QLabel {{
+                background: {rgba(BOX_RGB, ALPHA.get("info_box", 170))};
+                color: white;
+                padding: 6px;
+                font-size: 13px;
+            }}
+        """)
+        layout.addWidget(self.info)
+
+        # Divider line
+        self.divider = QtWidgets.QFrame()
+        self.divider.setFixedHeight(1)
+        self.divider.setStyleSheet(f"""
+            QFrame {{
+                background: {rgba(DIVIDER_RGB, ALPHA.get("divider", 90))};
+            }}
+        """)
+        layout.addWidget(self.divider)
+
+        # Body row
+        self.body = QtWidgets.QLabel()
+        self.body.setAlignment(QtCore.Qt.AlignCenter)
+        self.body.setStyleSheet(f"""
+            QLabel {{
+                background: {rgba(BOX_RGB, ALPHA.get("body_box", 130))};
+                color: white;
+                padding: 6px;
+                font-size: 13px;
+            }}
+        """)
+        self.body.setWordWrap(True)
+        self.body.setSizePolicy(
+            QtWidgets.QSizePolicy.Expanding,
+            QtWidgets.QSizePolicy.Preferred,
+        )
+        layout.addWidget(self.body)
+
+        # divider between body and hint
+        self.divider_hint = QtWidgets.QFrame()
+        self.divider_hint.setFixedHeight(1)
+        self.divider_hint.setStyleSheet(f"""
+            QFrame {{
+                background: {rgba(DIVIDER_RGB, ALPHA.get("divider", 90))};
+            }}
+        """)
+        layout.addWidget(self.divider_hint)
+
+        # hint row (keybind cheatsheet)
+        self.hint = QtWidgets.QLabel()
+        self.hint.setAlignment(QtCore.Qt.AlignCenter)
+        self.hint.setStyleSheet(f"""
+            QLabel {{
+                background: {rgba(BOX_RGB, ALPHA.get("hint_box", 120))};
+                color: white;
+                padding: 6px;
+                font-size: 11px;
+            }}
+        """)
+
+        self.hint.setWordWrap(True)
+        self.hint.setSizePolicy(
+            QtWidgets.QSizePolicy.Expanding,
+            QtWidgets.QSizePolicy.Preferred,
+        )
+
+        layout.addWidget(self.hint)
+
 
         # drag/resize state
         self._dragging = False
@@ -44,16 +118,18 @@ class OverlayWindow(QtWidgets.QWidget):
         self._press_global = QtCore.QPoint()
         self._start_geom = QtCore.QRect()
 
-        # thread-safe hooks
         self.request_refresh.connect(self.refresh)
         self.request_quit.connect(QtWidgets.QApplication.quit)
-
+        self.move_to_top_right()
         self.refresh()
 
     def refresh(self) -> None:
-        self.label.setText(f"YAPPT — {self.state.stage}   (3 next / 4 back / 9 quit)")
+        self.info.setText(render_info(self.state))#head 
+        self.body.setText(render_body(self.state)) # body
+        self.hint.setText(render_hint(self.state))
+        
 
-    # ----- edge hit-test helpers -----
+    # ----- resize helpers -----
     def _hit_test_edges(self, pos: QtCore.QPoint) -> int:
         r = self.rect()
         e = self.EDGE
@@ -79,11 +155,22 @@ class OverlayWindow(QtWidgets.QWidget):
             return QtCore.Qt.SizeBDiagCursor
         return QtCore.Qt.ArrowCursor
 
+    # move to top right on launch
+    def move_to_top_right(self, margin: int = 12) -> None:
+        screen = QtWidgets.QApplication.primaryScreen()
+        if not screen:
+                return
+
+        geo = screen.availableGeometry()
+        x = geo.right() - self.width() - margin
+        y = geo.top() + margin
+        self.move(x, y)
+
+
     # ----- mouse events -----
     def mousePressEvent(self, event):
         if event.button() != QtCore.Qt.LeftButton:
             return
-
         self._press_global = event.globalPosition().toPoint()
         self._start_geom = self.geometry()
 
@@ -97,7 +184,6 @@ class OverlayWindow(QtWidgets.QWidget):
     def mouseMoveEvent(self, event):
         pos = event.position().toPoint()
 
-        # cursor hint when idle
         if not self._dragging and not self._resizing:
             edges = self._hit_test_edges(pos)
             self.setCursor(self._cursor_for_edges(edges))
@@ -112,28 +198,16 @@ class OverlayWindow(QtWidgets.QWidget):
             self.move(g.topLeft() + delta)
             return
 
-        # resizing
         min_w, min_h = self.minimumWidth(), self.minimumHeight()
 
         if self._resize_edges & LEFT:
-            new_left = g.left() + delta.x()
-            new_left = min(new_left, g.right() - (min_w - 1))
-            g.setLeft(new_left)
-
+            g.setLeft(min(g.left() + delta.x(), g.right() - (min_w - 1)))
         if self._resize_edges & RIGHT:
-            new_right = g.right() + delta.x()
-            new_right = max(new_right, g.left() + (min_w - 1))
-            g.setRight(new_right)
-
+            g.setRight(max(g.right() + delta.x(), g.left() + (min_w - 1)))
         if self._resize_edges & TOP:
-            new_top = g.top() + delta.y()
-            new_top = min(new_top, g.bottom() - (min_h - 1))
-            g.setTop(new_top)
-
+            g.setTop(min(g.top() + delta.y(), g.bottom() - (min_h - 1)))
         if self._resize_edges & BOTTOM:
-            new_bottom = g.bottom() + delta.y()
-            new_bottom = max(new_bottom, g.top() + (min_h - 1))
-            g.setBottom(new_bottom)
+            g.setBottom(max(g.bottom() + delta.y(), g.top() + (min_h - 1)))
 
         self.setGeometry(g)
 

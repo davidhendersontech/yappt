@@ -4,13 +4,13 @@ from yappt.overlay.window import OverlayWindow
 
 def handle_digit_key(n: int, state: HandState, win: OverlayWindow) -> None:
     # 3 = next stage
-    if n == 3:
+    if n == 1:
         state.next_stage()
         win.request_refresh.emit()
         return
 
     # 4 = previous stage
-    if n == 4:
+    if n == 2:
         state.prev_stage()
         win.request_refresh.emit()
         return
